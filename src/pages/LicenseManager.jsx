@@ -12,7 +12,7 @@ const GRADE_OPTIONS_BY_PRODUCT = {
   'smart-planner-plus': ['FREE', 'ADVISOR_FREE', 'PRO', 'PRO_CRM'],
 }
 const DEFAULT_GRADE_OPTIONS = ['FREE', 'STARTER', 'PRO', 'ENTERPRISE']
-function gradeOptionsFor(productCode) {
+export function gradeOptionsFor(productCode) {
   return GRADE_OPTIONS_BY_PRODUCT[productCode] || DEFAULT_GRADE_OPTIONS
 }
 
@@ -31,6 +31,16 @@ const DEFAULT_ISSUE_LIMITS = {
 export function issueLimitsFor(productCode, grade) {
   const table = ISSUE_LIMITS_BY_PRODUCT[productCode] || DEFAULT_ISSUE_LIMITS
   return table[grade] || DEFAULT_ISSUE_LIMITS.FREE
+}
+
+// DEK/KEK(서버 에스크로) 전제 기능을 쓰는 제품 — "ADMIN 잠금 해제"는 이 목록 여부와 무관하게
+// 항상 동작하지만(서버가 purpose를 UNLOCK/LOGIN_RECOVERY로 자동 분기, supabase-functions의
+// generate-unlock-code 참고), "DEK 복구키 수동조회"는 DEK 에스크로 자체가 없는 제품에서는
+// 항상 실패하므로 버튼을 숨긴다. 서버 쪽 _shared/productBrand.ts의 DEK_ESCROW_PRODUCTS와
+// 같은 기준이니, 제품을 추가/변경할 때는 두 곳을 함께 수정해야 한다(2026-12-01).
+const DEK_ESCROW_PRODUCTS = new Set(['smart-hr-plus'])
+export function usesDekEscrow(productCode) {
+  return DEK_ESCROW_PRODUCTS.has(productCode)
 }
 
 const GRADES = ['', ...DEFAULT_GRADE_OPTIONS]
@@ -1081,47 +1091,53 @@ function DetailPanel({ row, onClose, onRefresh }) {
             </>
           )}
 
-          <hr style={styles.hr} />
-
-          {/* DEK 복구키 수동조회 — 이메일 자동복구(고객 셀프서비스)가 막혔을 때의 2차 운영자
-              개입 경로. DEK는 고객 로컬 DB 전체를 여는 마스터키라 위 ADMIN 언락 코드보다
-              훨씬 민감함 — 조회 사유를 필수로 받고 notes에 조회 이력을 남긴다. */}
-          <div style={styles.sectionTitle}>DEK 복구키 수동조회</div>
-          <div style={{ fontSize: 12, color: 'var(--gray-500)', lineHeight: 1.6, marginBottom: 8 }}>
-            고객이 PC교체 등으로 로컬 DB를 못 열고, 이메일 자동복구도 안 될 때만 사용합니다.
-            실행 전 반드시 통화 등 별도 채널로 담당자 본인 확인을 먼저 완료하세요.
-          </div>
-          {dekKey ? (
-            <div style={{ background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 10, padding: '14px', textAlign: 'center' }}>
-              <div style={{ fontSize: 11, color: '#B91C1C', fontWeight: 600, marginBottom: 6 }}>DEK 복구키</div>
-              <div style={{ fontSize: 20, fontWeight: 900, letterSpacing: 2, color: '#B91C1C', fontFamily: 'monospace', wordBreak: 'break-all' }}>{dekKey}</div>
-              <div style={{ fontSize: 11, color: 'var(--gray-500)', marginTop: 8, lineHeight: 1.6 }}>
-                고객이 앱의 "복구키를 알고 있습니다" 화면에 그대로 입력합니다.<br />
-                이메일·슬랙 등에 평문으로 남기지 말고, 통화 등으로만 전달하세요.
-              </div>
-              <button
-                onClick={() => { setDekKey(''); setDekReason('') }}
-                style={{ ...styles.btnSm, marginTop: 10, width: '100%', textAlign: 'center' }}
-              >
-                화면에서 지우기
-              </button>
-            </div>
-          ) : (
+          {usesDekEscrow(row.product_code) && (
             <>
-              <textarea
-                value={dekReason}
-                onChange={e => setDekReason(e.target.value)}
-                placeholder="조회 사유(예: PC 교체, 전화 통화로 본인확인 완료)"
-                style={{ ...styles.input, height: 48, resize: 'vertical', marginBottom: 8 }}
-              />
-              <button
-                onClick={fetchDekRecoveryKey}
-                disabled={dekLoading || !dekReason.trim()}
-                style={{ ...styles.btnSm, color: '#B91C1C', borderColor: '#FECACA', width: '100%', padding: '9px', textAlign: 'center' }}
-              >
-                {dekLoading ? '조회 중...' : '🔑 DEK 복구키 조회'}
-              </button>
-              {dekErr && <p style={styles.errText}>{dekErr}</p>}
+              <hr style={styles.hr} />
+
+              {/* DEK 복구키 수동조회 — 이메일 자동복구(고객 셀프서비스)가 막혔을 때의 2차 운영자
+                  개입 경로. DEK는 고객 로컬 DB 전체를 여는 마스터키라 위 ADMIN 언락 코드보다
+                  훨씬 민감함 — 조회 사유를 필수로 받고 notes에 조회 이력을 남긴다. DEK/KEK를
+                  쓰지 않는 제품(예: Planner+)은 DEK 에스크로 자체가 없어 항상 실패하므로
+                  버튼을 숨긴다(2026-12-01). */}
+              <div style={styles.sectionTitle}>DEK 복구키 수동조회</div>
+              <div style={{ fontSize: 12, color: 'var(--gray-500)', lineHeight: 1.6, marginBottom: 8 }}>
+                고객이 PC교체 등으로 로컬 DB를 못 열고, 이메일 자동복구도 안 될 때만 사용합니다.
+                실행 전 반드시 통화 등 별도 채널로 담당자 본인 확인을 먼저 완료하세요.
+              </div>
+              {dekKey ? (
+                <div style={{ background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 10, padding: '14px', textAlign: 'center' }}>
+                  <div style={{ fontSize: 11, color: '#B91C1C', fontWeight: 600, marginBottom: 6 }}>DEK 복구키</div>
+                  <div style={{ fontSize: 20, fontWeight: 900, letterSpacing: 2, color: '#B91C1C', fontFamily: 'monospace', wordBreak: 'break-all' }}>{dekKey}</div>
+                  <div style={{ fontSize: 11, color: 'var(--gray-500)', marginTop: 8, lineHeight: 1.6 }}>
+                    고객이 앱의 "복구키를 알고 있습니다" 화면에 그대로 입력합니다.<br />
+                    이메일·슬랙 등에 평문으로 남기지 말고, 통화 등으로만 전달하세요.
+                  </div>
+                  <button
+                    onClick={() => { setDekKey(''); setDekReason('') }}
+                    style={{ ...styles.btnSm, marginTop: 10, width: '100%', textAlign: 'center' }}
+                  >
+                    화면에서 지우기
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <textarea
+                    value={dekReason}
+                    onChange={e => setDekReason(e.target.value)}
+                    placeholder="조회 사유(예: PC 교체, 전화 통화로 본인확인 완료)"
+                    style={{ ...styles.input, height: 48, resize: 'vertical', marginBottom: 8 }}
+                  />
+                  <button
+                    onClick={fetchDekRecoveryKey}
+                    disabled={dekLoading || !dekReason.trim()}
+                    style={{ ...styles.btnSm, color: '#B91C1C', borderColor: '#FECACA', width: '100%', padding: '9px', textAlign: 'center' }}
+                  >
+                    {dekLoading ? '조회 중...' : '🔑 DEK 복구키 조회'}
+                  </button>
+                  {dekErr && <p style={styles.errText}>{dekErr}</p>}
+                </>
+              )}
             </>
           )}
 

@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { useProduct } from '../lib/ProductContext'
-import { issueLimitsFor } from './LicenseManager'
-
-const GRADE_OPTIONS = ['FREE', 'PRO', 'ENTERPRISE']
+import { issueLimitsFor, gradeOptionsFor } from './LicenseManager'
 
 export default function FreeRenewal() {
   const { productCode } = useProduct()
@@ -163,7 +161,7 @@ export default function FreeRenewal() {
             <div style={s.divider} />
             <div style={s.sectionLabel}>등급 업그레이드</div>
             <div style={{ display: 'flex', gap: 8 }}>
-              {GRADE_OPTIONS.filter(g => g !== 'FREE').map(g => (
+              {gradeOptionsFor(productCode).filter(g => g !== 'FREE').map(g => (
                 <button key={g} style={{ ...s.btnBlue, background: g==='ENTERPRISE' ? '#7C3AED' : '#2563EB' }}
                   onClick={() => handleUpgrade(selected, g)} disabled={saving}>{g}</button>
               ))}
