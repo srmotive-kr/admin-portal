@@ -333,12 +333,23 @@ const RATE_ROWS = [
 // 독립 입력)으론 표현이 안 돼 RatioRangeTab 전용 컴포넌트로 교체했다(아래 정의).
 // planner_ratio_threshold_defaults는 보장자산/저축기간과 동일한 id=1 싱글톤 테이블(v0.35.0
 // 대응, supabase_planner_threshold_defaults.sql 참고).
+//
+// 2026-12-03 재설계 — 사용자 앱이 2026-12-02 "재무적정성" 개편(v0.39.0.sql/v0.40.0.sql)으로
+// 비상자금준비율(emrg_prep_rt)/월평균저축율(avg_sav_rt)/부채관리안정성(loan_mgr_rt) 3개를
+// 생애주기별 표(LifeStage.ts 기반, 이 admin-portal엔 아직 미연동)로 옮기고, 전역 단일값
+// 쪽엔 유동성비율(liquid_rt)/주거비부담비율(housing_rt)/고정비부담비율(fixed_xpns_rt)/
+// 고금리부채비중(high_int_loan_rt) 4개를 새로 추가했는데, 이 테이블(어드민포탈 쪽)은 그
+// 개편 전 구 스키마 그대로 남아있어 seedSync.js가 컬럼명 불일치로 동기화 실패하던 문제를
+// 바로잡는다(사용자 앱 environmentDefaults.js의 RATIO_RATIOS와 1:1 대응시킴).
+// 고금리부채비중은 상한/하한과 별개로 "기준금리"(rateCol) 자체도 입력 가능하다(v0.40.0.sql,
+// 사용자 앱의 rateField와 동일 — 아래 RatioRangeTab이 처리).
 const RATIO_RANGES = [
   { key: 'loan_ast_rt', label: '부채부담비율', criterion: '총부채 / 총자산', lowerCol: 'loan_ast_rt_lower_bnd', upperCol: 'loan_ast_rt_upper_bnd', direction: 'lowerBetter' },
-  { key: 'emrg_prep_rt', label: '긴급자금준비율', criterion: '유동성자산 / 월지출', lowerCol: 'emrg_prep_rt_lower_bnd', upperCol: 'emrg_prep_rt_upper_bnd', direction: 'higherBetter' },
-  { key: 'avg_sav_rt', label: '월평균저축율', criterion: '월저축액 / 월수입', lowerCol: 'avg_sav_rt_lower_bnd', upperCol: 'avg_sav_rt_upper_bnd', direction: 'higherBetter' },
-  { key: 'loan_mgr_rt', label: '부채관리안정성', criterion: '월부채납입금 / 월수입', lowerCol: 'loan_mgr_rt_lower_bnd', upperCol: 'loan_mgr_rt_upper_bnd', direction: 'lowerBetter' },
+  { key: 'liquid_rt', label: '유동성비율', criterion: '유동성자산 / 총자산', lowerCol: 'liquid_rt_lower_bnd', upperCol: 'liquid_rt_upper_bnd', direction: 'higherBetter' },
   { key: 'risk_mgr_rt', label: '위험대비안정성', criterion: '월보장성보험료 / 월수입', lowerCol: 'risk_mgr_rt_lower_bnd', upperCol: 'risk_mgr_rt_upper_bnd', direction: 'higherBetter' },
+  { key: 'housing_rt', label: '주거비부담비율', criterion: '주거비(월세·관리비·공과금) / 월수입', lowerCol: 'housing_rt_lower_bnd', upperCol: 'housing_rt_upper_bnd', direction: 'lowerBetter' },
+  { key: 'fixed_xpns_rt', label: '고정비부담비율', criterion: '고정지출 / 월수입', lowerCol: 'fixed_xpns_rt_lower_bnd', upperCol: 'fixed_xpns_rt_upper_bnd', direction: 'lowerBetter' },
+  { key: 'high_int_loan_rt', label: '고금리부채비중', criterion: '기준금리 이상 대출잔액 / 총부채', lowerCol: 'high_int_loan_rt_lower_bnd', upperCol: 'high_int_loan_rt_upper_bnd', rateCol: 'high_int_loan_rate_cutoff', rateUnit: '%', direction: 'lowerBetter' },
 ]
 
 // 보장자산(기준관리) — 등급 구분 없는 전역 단일 행이라 SingletonFieldsTab 전용 컴포넌트를
@@ -1137,6 +1148,7 @@ function RatioRangeTab({ onDirtyChange }) {
       for (const r of RATIO_RANGES) {
         payload[r.lowerCol] = values[r.lowerCol] === '' || values[r.lowerCol] == null ? null : Number(values[r.lowerCol])
         payload[r.upperCol] = values[r.upperCol] === '' || values[r.upperCol] == null ? null : Number(values[r.upperCol])
+        if (r.rateCol) payload[r.rateCol] = values[r.rateCol] === '' || values[r.rateCol] == null ? null : Number(values[r.rateCol])
       }
       const { error } = await supabase.from(table).upsert(payload, { onConflict: 'id' })
       if (error) { setMsg({ type: 'error', text: error.message }); return }
@@ -1180,7 +1192,22 @@ function RatioRangeTab({ onDirtyChange }) {
               const text = ratioTierTexts(r.direction, lower, upper)
               return (
                 <tr key={r.key} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                  <td style={s.td}>{r.label}</td>
+                  <td style={s.td}>
+                    {r.label}
+                    {/* rateCol(2026-12-03) — 상한/하한과 별개인 "기준금리" 입력. 사용자 앱
+                        RatioThresholdTable.jsx의 rateField와 동일 UX(제목 아래 보조 입력). */}
+                    {r.rateCol && (
+                      <div style={{ marginTop: 4, fontSize: 11, color: '#64748B', fontWeight: 400, whiteSpace: 'nowrap' }}>
+                        기준금리{' '}
+                        <input
+                          style={{ ...s.input, width: 44, border: '1.5px solid #CBD5E1' }}
+                          type="text" inputMode="decimal"
+                          value={values[r.rateCol] ?? ''}
+                          onChange={e => change(r.rateCol, e.target.value)}
+                        />{r.rateUnit}
+                      </div>
+                    )}
+                  </td>
                   <td style={{ ...s.td, color: '#64748B', fontSize: 12 }}>{r.criterion}</td>
                   <td style={s.td}>{text.caution}</td>
                   <td style={s.td}>
