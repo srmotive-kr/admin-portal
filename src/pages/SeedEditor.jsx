@@ -592,13 +592,13 @@ function InsuranceTab({ onDirtyChange }) {
   }
 
   const handleAdd = () => {
-    setItems(prev => [...prev, {
+    setItems(prev => [{
       id: null, year: new Date().getFullYear(),
-      pension_rate: 0.09, health_rate: 0.0709, care_rate: 0.1295, employ_rate: 0.018,
+      pension_rate: 0, health_rate: 0, care_rate: 0, employ_rate: 0,
       pension_upper_limit: 0, pension_lower_limit: 0,
       health_upper_limit: 0, health_lower_limit: 0,
       apply_from: null, apply_to: null, memo: '', _dirty: true,
-    }])
+    }, ...prev])
     setDirty(true)
   }
 
@@ -795,10 +795,10 @@ function MinimumWageTab({ onDirtyChange }) {
   }
 
   const handleAdd = () => {
-    setItems(prev => [...prev, {
+    setItems(prev => [{
       id: null, effective_from: `${new Date().getFullYear() + 1}-01-01`,
       amount: 0, standard_monthly_hours: 209, memo: '', _dirty: true,
-    }])
+    }, ...prev])
     setDirty(true)
   }
 
@@ -1188,11 +1188,11 @@ function ExcessRateSection({ onDirtyChange }) {
 
   const handleAdd = () => {
     const lastAf = rows[0]?.apply_from ?? new Date().toISOString().slice(0, 10)
-    setRows(prev => [...prev, {
+    setRows(prev => [{
       id: null, apply_from: lastAf,
       threshold_from: 0, threshold_to: null,
       accumulated: 0, factor: 0.98, rate: 0, _dirty: true,
-    }])
+    }, ...prev])
     setDirty(true)
   }
 
@@ -1425,10 +1425,10 @@ function HolidayTab({ onDirtyChange }) {
   }
 
   const handleAdd = () => {
-    setItems(prev => [...prev, {
+    setItems(prev => [{
       id: null, year, holiday_date: `${year}-01-01`,
       holiday_name: '', holiday_type: 'NATIONAL', is_system_default: 0, _dirty: true,
-    }])
+    }, ...prev])
     setDirty(true)
   }
 
@@ -2095,13 +2095,13 @@ function LeaveRateTab({ onDirtyChange }) {
   }
 
   const handleAdd = () => {
-    setItems(prev => [...prev, {
+    setItems(prev => [{
       id: null, year: new Date().getFullYear(),
       maternity_ei_cap: 0, paternity_days: 0, paternity_ei_cap: null,
       parental_cap_1_3: 0, parental_cap_4_6: 0, parental_cap_7p: 0,
       parental_rate_1_6: 1.0, parental_rate_7p: 0.8, parental_floor: 0,
       memo: '', _dirty: true,
-    }])
+    }, ...prev])
     setDirty(true)
   }
 
