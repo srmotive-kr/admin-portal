@@ -187,7 +187,7 @@ export default function ReleaseManager() {
             <thead>
               <tr>
                 {['버전','제품','파일명','GitHub','노트','VirusTotal','등록일시','상태','액션'].map(h => (
-                  <th key={h} style={s.th}>{h}</th>
+                  <th key={h} style={h === '노트' ? { ...s.th, width: 550 } : s.th}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -204,7 +204,7 @@ export default function ReleaseManager() {
                   </td>
                   {editingId === rel.id ? (
                     <>
-                      <td style={s.td}>
+                      <td style={{ ...s.td, width: 550, maxWidth: 550 }}>
                         <input style={s.inputSm} placeholder="릴리즈 노트" value={editForm.notes}
                           onChange={e => setEditForm(f => ({ ...f, notes: e.target.value }))} />
                       </td>
@@ -215,7 +215,7 @@ export default function ReleaseManager() {
                     </>
                   ) : (
                     <>
-                      <td style={s.td}>{rel.notes || '-'}</td>
+                      <td style={{ ...s.td, width: 550, maxWidth: 550, whiteSpace: 'normal', wordBreak: 'break-word' }}>{rel.notes || '-'}</td>
                       <td style={s.td}>
                         {rel.virustotal_url
                           ? <a href={rel.virustotal_url} target="_blank" rel="noreferrer" style={s.vtLink}>결과 보기</a>
