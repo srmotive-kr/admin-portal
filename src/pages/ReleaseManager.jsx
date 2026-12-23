@@ -13,6 +13,12 @@ export default function ReleaseManager() {
   const [error, setError]         = useState('')
   const [success, setSuccess]     = useState('')
   const fileRef                   = useRef()
+  // 릴리즈 "수정" — 설치파일/버전/GitHub 태그는 실제 업로드된 아티팩트에 묶여있어 여기서
+  // 바꾸면 파일-메타데이터 불일치가 생기므로, 사후에 고칠 일이 있는 자유텍스트 필드(노트,
+  // VirusTotal URL)만 인라인으로 수정 가능하게 한다.
+  const [editingId, setEditingId] = useState(null)
+  const [editForm, setEditForm]   = useState({ notes: '', virustotal_url: '' })
+  const [editSaving, setEditSaving] = useState(false)
 
   useEffect(() => { fetchReleases() }, [productCode])
   useEffect(() => { setForm(f => ({ ...f, product_code: productCode })) }, [productCode])
@@ -82,6 +88,33 @@ export default function ReleaseManager() {
     }
     await supabase.from('releases').update({ is_active: !rel.is_active }).eq('id', rel.id)
     fetchReleases()
+  }
+
+  function startEdit(rel) {
+    setEditingId(rel.id)
+    setEditForm({ notes: rel.notes || '', virustotal_url: rel.virustotal_url || '' })
+    setError(''); setSuccess('')
+  }
+
+  function cancelEdit() {
+    setEditingId(null)
+  }
+
+  async function saveEdit(rel) {
+    setEditSaving(true); setError('')
+    try {
+      const { error: updErr } = await supabase.from('releases').update({
+        notes: editForm.notes.trim() || null,
+        virustotal_url: editForm.virustotal_url.trim() || null,
+      }).eq('id', rel.id)
+      if (updErr) throw updErr
+      setEditingId(null)
+      fetchReleases()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setEditSaving(false)
+    }
   }
 
   async function handleDelete(rel) {
@@ -169,12 +202,27 @@ export default function ReleaseManager() {
                       ? <a href={`https://github.com/${rel.github_repo}/releases/tag/${rel.github_release_tag}`} target="_blank" rel="noreferrer" style={s.vtLink}>저장소 보기</a>
                       : <span style={{ color: '#94A3B8' }}>-</span>}
                   </td>
-                  <td style={s.td}>{rel.notes || '-'}</td>
-                  <td style={s.td}>
-                    {rel.virustotal_url
-                      ? <a href={rel.virustotal_url} target="_blank" rel="noreferrer" style={s.vtLink}>결과 보기</a>
-                      : <span style={{ color: '#94A3B8' }}>-</span>}
-                  </td>
+                  {editingId === rel.id ? (
+                    <>
+                      <td style={s.td}>
+                        <input style={s.inputSm} placeholder="릴리즈 노트" value={editForm.notes}
+                          onChange={e => setEditForm(f => ({ ...f, notes: e.target.value }))} />
+                      </td>
+                      <td style={s.td}>
+                        <input style={s.inputSm} placeholder="https://www.virustotal.com/gui/file/..." value={editForm.virustotal_url}
+                          onChange={e => setEditForm(f => ({ ...f, virustotal_url: e.target.value }))} />
+                      </td>
+                    </>
+                  ) : (
+                    <>
+                      <td style={s.td}>{rel.notes || '-'}</td>
+                      <td style={s.td}>
+                        {rel.virustotal_url
+                          ? <a href={rel.virustotal_url} target="_blank" rel="noreferrer" style={s.vtLink}>결과 보기</a>
+                          : <span style={{ color: '#94A3B8' }}>-</span>}
+                      </td>
+                    </>
+                  )}
                   <td style={s.td}>{rel.created_at && new Date(rel.created_at).toLocaleString('ko-KR')}</td>
                   <td style={s.td}>
                     <span style={{ ...s.badge, background: rel.is_active ? '#16A34A' : '#475569' }}>
@@ -183,10 +231,22 @@ export default function ReleaseManager() {
                   </td>
                   <td style={s.td}>
                     <div style={{ display: 'flex', gap: 6 }}>
-                      <button style={rel.is_active ? s.btnOutline : s.btnGreen} onClick={() => toggleActive(rel)}>
-                        {rel.is_active ? '비활성화' : '활성화'}
-                      </button>
-                      <button style={s.btnRed} onClick={() => handleDelete(rel)}>삭제</button>
+                      {editingId === rel.id ? (
+                        <>
+                          <button style={{ ...s.btnGreen, opacity: editSaving ? 0.6 : 1 }} onClick={() => saveEdit(rel)} disabled={editSaving}>
+                            {editSaving ? '저장 중...' : '저장'}
+                          </button>
+                          <button style={s.btnOutline} onClick={cancelEdit} disabled={editSaving}>취소</button>
+                        </>
+                      ) : (
+                        <>
+                          <button style={s.btnOutline} onClick={() => startEdit(rel)}>수정</button>
+                          <button style={rel.is_active ? s.btnOutline : s.btnGreen} onClick={() => toggleActive(rel)}>
+                            {rel.is_active ? '비활성화' : '활성화'}
+                          </button>
+                          <button style={s.btnRed} onClick={() => handleDelete(rel)}>삭제</button>
+                        </>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -208,6 +268,7 @@ const s = {
   label: { fontSize: 12, fontWeight: 600, color: '#374151' },
   input: { padding: '8px 12px', border: '1.5px solid #E2E8F0', borderRadius: 8, fontSize: 13, outline: 'none', fontFamily: 'inherit' },
   fileInput: { padding: '6px 0', fontSize: 13 },
+  inputSm: { padding: '5px 8px', border: '1.5px solid #E2E8F0', borderRadius: 6, fontSize: 12, outline: 'none', fontFamily: 'inherit', width: '100%', minWidth: 120, boxSizing: 'border-box' },
   btn: { padding: '9px 20px', background: '#2563EB', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontWeight: 600, fontSize: 13, fontFamily: 'inherit', whiteSpace: 'nowrap' },
   btnOutline: { padding: '5px 10px', background: 'transparent', border: '1px solid #CBD5E0', borderRadius: 6, cursor: 'pointer', fontSize: 12, color: '#64748B', fontFamily: 'inherit' },
   btnGreen: { padding: '5px 10px', background: '#16A34A', color: '#fff', border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontFamily: 'inherit' },
