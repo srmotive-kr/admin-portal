@@ -20,6 +20,8 @@ const NAV_BY_PRODUCT = {
     { to: '/seed', label: 'Seed 편집기', icon: '🗄️' },
     { to: '/checklist', label: '연간 관리 항목', icon: '📋' },
     { to: '/broadcast', label: '공지 관리', icon: '📢' },
+    { to: '/scraping-failures', label: '자동조회 실패 현황', icon: '🚨' },
+    { to: '/scraping-configs', label: '자동조회 사이트 설정', icon: '🛠️' },
   ],
   'smart-planner-plus': [
     ...COMMON_NAV,
