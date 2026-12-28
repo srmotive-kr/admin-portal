@@ -74,9 +74,11 @@ function validate(siteKey, values) {
       else if (path === 'menuPath' && Array.isArray(f.builtin) && v.length !== f.builtin.length) errs.push(`${name}: 단계 수(${f.builtin.length})는 바꿀 수 없습니다.`)
     }
     if (f.type === 'object') {
-      const empty = Object.entries(v || {}).filter(([, x]) => !String(x).trim()).map(([k]) => k)
+      // 값은 헤더명 하나 또는 후보 목록 — 빈 칸이 하나라도 있으면 앱이 대응표 전체를 무시하므로 막는다
+      const blank = (x) => Array.isArray(x) ? (x.length === 0 || x.some((y) => !String(y).trim())) : !String(x ?? '').trim()
+      const empty = Object.entries(v || {}).filter(([, x]) => blank(x)).map(([k]) => k)
       if (empty.length) errs.push(`${name}: 비어 있는 칸 — ${empty.join(', ')}`)
-      const missing = (f.required || []).filter((k) => !String((v || {})[k] || '').trim())
+      const missing = (f.required || []).filter((k) => (v || {})[k] === undefined || blank(v[k]))
       if (missing.length) errs.push(`${name}: 필수 항목 누락 — ${missing.join(', ')} (필수가 빠진 대응표는 앱이 무시합니다)`)
     }
   }
@@ -145,20 +147,38 @@ function FieldEditor({ siteKey, path, field, value, onChange, readOnly }) {
       {field.type === 'object' && (
         <div style={ed.mapGrid}>
           <div style={ed.mapHead}>앱 내부 항목</div>
-          <div style={ed.mapHead}>파일의 헤더(2줄 헤더는 상위|하위, 중복은 #2)</div>
-          {Object.keys({ ...(field.builtin || {}), ...(shown || {}) }).map((k) => (
-            <FragmentRow key={k}>
-              <div style={ed.mapKey}>
-                {k}{(field.required || []).includes(k) && <span style={{ color: 'var(--red-500)' }}> *</span>}
-              </div>
-              <input
-                style={{ ...ed.input, ...(overridden ? {} : ed.inputOff) }}
-                value={(shown || {})[k] ?? ''}
-                disabled={!overridden || readOnly}
-                onChange={(e) => onChange({ ...value, [k]: e.target.value })}
-              />
-            </FragmentRow>
-          ))}
+          <div style={ed.mapHead}>파일의 헤더(2줄 헤더는 상위|하위, 중복은 #2, 후보는 어느 하나만 있어도 인식)</div>
+          {Object.keys({ ...(field.builtin || {}), ...(shown || {}) }).map((k) => {
+            const cur = (shown || {})[k]
+            const alts = Array.isArray(cur) ? cur : [cur ?? '']
+            const editable = overridden && !readOnly
+            // 후보가 여러 개면 배열로, 하나면 문자열로 저장(앱 형식 그대로)
+            const setAlts = (next) => onChange({ ...value, [k]: next.length > 1 ? next : (next[0] ?? '') })
+            return (
+              <FragmentRow key={k}>
+                <div style={ed.mapKey}>
+                  {k}{(field.required || []).includes(k) && <span style={{ color: 'var(--red-500)' }}> *</span>}
+                </div>
+                <div style={ed.arrayRow}>
+                  {alts.map((x, i) => (
+                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 4, flex: alts.length > 1 ? '1 1 160px' : '1 1 100%' }}>
+                      {i > 0 && <span style={{ fontSize: 11, color: 'var(--gray-400)', whiteSpace: 'nowrap' }}>또는</span>}
+                      <input
+                        style={{ ...ed.input, ...(overridden ? {} : ed.inputOff) }}
+                        value={x}
+                        disabled={!editable}
+                        onChange={(e) => { const n = [...alts]; n[i] = e.target.value; setAlts(n) }}
+                      />
+                      {editable && alts.length > 1 && (
+                        <button style={ed.miniBtn} title="이 후보 빼기" onClick={() => setAlts(alts.filter((_, j) => j !== i))}>×</button>
+                      )}
+                    </div>
+                  ))}
+                  {editable && <button style={ed.miniBtn} title="이 헤더 이름 중 어느 하나만 있어도 인식" onClick={() => setAlts([...alts, ''])}>+ 후보</button>}
+                </div>
+              </FragmentRow>
+            )
+          })}
         </div>
       )}
 
@@ -313,7 +333,7 @@ function showValue(v) {
   if (Array.isArray(v)) return v.join(' › ')
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-      {Object.entries(v).map(([k, x]) => <span key={k}><span style={{ color: 'var(--gray-400)' }}>{k}</span> → {x}</span>)}
+      {Object.entries(v).map(([k, x]) => <span key={k}><span style={{ color: 'var(--gray-400)' }}>{k}</span> → {Array.isArray(x) ? x.join(' 또는 ') : x}</span>)}
     </div>
   )
 }
@@ -459,9 +479,6 @@ export default function ScrapingConfigs() {
 
   return (
     <div>
-      <div style={styles.header}>
-        <h1 style={styles.pageTitle}>자동조회 사이트 설정</h1>
-      </div>
       <div style={{ fontSize: 13, color: 'var(--gray-500)', marginBottom: 14, lineHeight: 1.6 }}>
         공단 사이트의 메뉴명·버튼명·엑셀 헤더가 바뀌었을 때, 앱 재배포 없이 허용된 항목만 바꿔 내려보냅니다.
         메뉴 단계 수나 조회 흐름 자체가 바뀐 경우는 앱 수정·재배포가 필요합니다.

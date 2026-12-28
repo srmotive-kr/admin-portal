@@ -13,8 +13,7 @@ import SeedEditor from './pages/SeedEditor'
 import PlannerSeedEditor from './pages/PlannerSeedEditor'
 import ChecklistPage from './pages/ChecklistPage'
 import BroadcastManager from './pages/BroadcastManager'
-import ScrapingFailures from './pages/ScrapingFailures'
-import ScrapingConfigs from './pages/ScrapingConfigs'
+import ScrapingManager from './pages/ScrapingManager'
 
 function AuthGuard({ children }) {
   const [session, setSession] = useState(undefined)
@@ -80,8 +79,9 @@ export default function App() {
                   <Route path="/seed" element={<SeedRoute />} />
                   <Route path="/checklist" element={<ProductOnlyRoute product="smart-hr-plus"><ChecklistPage /></ProductOnlyRoute>} />
                   <Route path="/broadcast" element={<BroadcastManager />} />
-                  <Route path="/scraping-failures" element={<ProductOnlyRoute product="smart-hr-plus"><ScrapingFailures /></ProductOnlyRoute>} />
-                  <Route path="/scraping-configs" element={<ProductOnlyRoute product="smart-hr-plus"><ScrapingConfigs /></ProductOnlyRoute>} />
+                  <Route path="/scraping" element={<ProductOnlyRoute product="smart-hr-plus"><ScrapingManager /></ProductOnlyRoute>} />
+                  <Route path="/scraping-failures" element={<Navigate to="/scraping?tab=failures" replace />} />
+                  <Route path="/scraping-configs" element={<Navigate to="/scraping?tab=configs" replace />} />
                 </Routes>
               </Layout>
             </ProductProvider>

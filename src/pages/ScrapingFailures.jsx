@@ -118,8 +118,8 @@ export default function ScrapingFailures() {
 
   return (
     <div>
-      <div style={styles.header}>
-        <h1 style={styles.pageTitle}>자동조회 실패 현황 <span style={styles.totalBadge}>{total}건</span></h1>
+      <div style={{ ...styles.header, marginBottom: 12 }}>
+        <span style={styles.totalBadge}>조회 결과 {total}건</span>
       </div>
 
       <div style={styles.cards}>

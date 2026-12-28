@@ -6,6 +6,8 @@ const TYPE_LABELS = {
   issue: '라이선스 발급',
   download_link: '다운로드 링크',
   expiry_reminder: '만료 안내',
+  scraping_alert: '자동조회 알림(메일)',
+  scraping_telegram: '자동조회 알림(텔레그램)',
 }
 
 function TypeBadge({ type }) {
@@ -13,6 +15,8 @@ function TypeBadge({ type }) {
     issue: ['#EFF6FF', '#1D4ED8'],
     download_link: ['#F0FDF4', '#15803D'],
     expiry_reminder: ['#FFF7ED', '#C2410C'],
+    scraping_alert: ['#FEF2F2', '#B91C1C'],
+    scraping_telegram: ['#F0F9FF', '#0369A1'],
   }
   const [bg, color] = map[type] || ['var(--gray-100)', 'var(--gray-600)']
   return <span style={{ background: bg, color, padding: '2px 8px', borderRadius: 100, fontSize: 11, fontWeight: 700 }}>{TYPE_LABELS[type] || type}</span>
@@ -114,7 +118,8 @@ export default function EmailHistory() {
       <div style={styles.card}>
         <div style={styles.tableHead}>
           <span style={{ flex: 2 }}>발송일시</span>
-          <span style={{ flex: 1 }}>유형</span>
+          <span style={{ flex: 1.5 }}>유형</span>
+          <span style={{ flex: 4 }}>제목</span>
           <span style={{ flex: 3 }}>이메일</span>
           <span style={{ flex: 3 }}>라이선스 키</span>
           <span style={{ flex: 1 }}>결과</span>
@@ -127,7 +132,8 @@ export default function EmailHistory() {
             : rows.map(row => (
               <div key={row.id} style={styles.tableRow}>
                 <span style={{ flex: 2, color: 'var(--gray-600)' }}>{fmtDateTime(row.sent_at)}</span>
-                <span style={{ flex: 1 }}><TypeBadge type={row.type} /></span>
+                <span style={{ flex: 1.5 }}><TypeBadge type={row.type} /></span>
+                <span style={{ flex: 4, color: 'var(--gray-700)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={row.subject || ''}>{row.subject || '—'}</span>
                 <span style={{ flex: 3, color: 'var(--gray-600)' }}>{row.email}</span>
                 <span style={{ flex: 3, fontFamily: 'monospace', fontSize: 12, color: 'var(--gray-700)' }}>{row.license_key || '—'}</span>
                 <span style={{ flex: 1 }}><ResultBadge success={row.success} /></span>
