@@ -305,6 +305,71 @@ function TesterPanel() {
   )
 }
 
+// ── 현재 적용값: 허용 항목마다 지금 고객 앱이 실제로 쓰는 값과 출처(앱 기본값/전체 적용 버전),
+//    테스트 중 버전이 있으면 테스트 대상에게 달라지는 값도 함께 ──
+function showValue(v) {
+  if (v === undefined) return <span style={{ color: 'var(--gray-300)' }}>(없음)</span>
+  if (typeof v === 'string') return v
+  if (Array.isArray(v)) return v.join(' › ')
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+      {Object.entries(v).map(([k, x]) => <span key={k}><span style={{ color: 'var(--gray-400)' }}>{k}</span> → {x}</span>)}
+    </div>
+  )
+}
+
+function CurrentValues({ siteKey, active, testing }) {
+  const [open, setOpen] = useState(true)
+  const fields = REMOTE_FIELDS[siteKey]
+  const list = Object.entries(fields).map(([p, f]) => {
+    const a = active ? readPath(active.config, p) : undefined
+    const t = testing ? readPath(testing.config, p) : undefined
+    const cur = a !== undefined ? a : f.builtin
+    return { p, cur, fromVersion: a !== undefined, testDiff: t !== undefined && !isEqual(t, cur) ? t : undefined }
+  })
+  const overridden = list.filter((x) => x.fromVersion).length
+  return (
+    <>
+      <h2 style={{ ...styles.sectionTitle, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }} onClick={() => setOpen(!open)}>
+        <span>{open ? '▾' : '▸'} 현재 적용값</span>
+        <span style={styles.totalBadge}>{list.length}개 항목 · {active ? `${active.version}에서 바꾼 항목 ${overridden}개` : '전부 앱 기본값'}</span>
+      </h2>
+      {open && (
+        <div style={{ ...styles.card, marginBottom: 16 }}>
+          <div style={styles.tableHead}>
+            <span style={{ width: 220 }}>항목</span>
+            <span style={{ flex: 1 }}>전체 고객에게 적용 중인 값</span>
+            <span style={{ width: 150 }}>출처</span>
+            {testing && <span style={{ flex: 1 }}>테스트 대상에게 달라지는 값({testing.version})</span>}
+          </div>
+          {list.map((x) => (
+            <div key={x.p} style={{ ...styles.tableRow, alignItems: 'flex-start' }}>
+              <span style={{ width: 220 }}>
+                <div style={{ fontWeight: 600, color: 'var(--gray-800)' }}>{FIELD_LABELS[x.p] || x.p}</div>
+                <code style={{ fontSize: 11, color: 'var(--gray-400)' }}>{x.p}</code>
+              </span>
+              <span style={{ flex: 1, wordBreak: 'break-all', fontSize: 12 }}>{showValue(x.cur)}</span>
+              <span style={{ width: 150 }}>
+                {x.fromVersion
+                  ? <span style={{ ...styles.badge, background: '#DCFCE7', color: '#15803D' }}>버전 {active.version}</span>
+                  : <span style={{ ...styles.badge, background: 'var(--gray-100)', color: 'var(--gray-600)' }}>앱 기본값</span>}
+              </span>
+              {testing && (
+                <span style={{ flex: 1, wordBreak: 'break-all', fontSize: 12, color: '#B45309' }}>
+                  {x.testDiff !== undefined ? showValue(x.testDiff) : <span style={{ color: 'var(--gray-300)' }}>같음</span>}
+                </span>
+              )}
+            </div>
+          ))}
+          <div style={{ padding: '10px 16px', fontSize: 11, color: 'var(--gray-400)' }}>
+            앱 기본값은 어드민포탈에 저장된 앱 내장값 사본 기준입니다. 서버 응답을 받지 못한 고객 PC는 마지막으로 받은 설정 또는 앱 기본값을 씁니다.
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
 export default function ScrapingConfigs() {
   const [site, setSite] = useState(SITES[0])
   const [rows, setRows] = useState([])
@@ -426,6 +491,8 @@ export default function ScrapingConfigs() {
       </div>
 
       {error && <div style={styles.errorBox}>{error}</div>}
+
+      {!loading && <CurrentValues siteKey={site} active={active} testing={testing} />}
 
       {editing ? (
         <ConfigEditor siteKey={site} initial={editing} onCancel={() => setEditing(null)} onSaved={() => { setEditing(null); load() }} />
