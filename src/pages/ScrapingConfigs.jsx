@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { REMOTE_FIELDS } from '../lib/scrapingConfigFields'
 import { SITE_LABELS, styles } from './ScrapingFailures'
+import { auditPortal } from '../lib/opsAudit'
 
 // 자동조회 사이트 설정(원격 JSON) — Smart HR+ 전용(smart-hr-plus docs/지능화_자동화_로드맵_검토.md §7.8.7, 2026-12-28)
 // 공단 사이트 화면이 바뀌었을 때 재배포 없이 메뉴명·버튼명·컬럼 대응표 등 "허용 항목"만 바꿔 내려보낸다(결정 7).
@@ -445,14 +446,17 @@ export default function ScrapingConfigs() {
     if (!confirm(msg)) return
     if (testing) await upd(testing.id, { status: 'draft', test_passed_at: null })
     await upd(r.id, { status: 'testing', test_passed_at: null })
+    await auditPortal('config_to_testing', { site_key: site, version: r.version, config_id: r.id, replaced: testing?.version ?? null })
   })
   const markPassed = (r) => run(async () => {
     if (!confirm(`"${r.version}" — 테스트 대상 PC에서 실제 자동조회가 성공했음을 확인했습니까?`)) return
     await upd(r.id, { test_passed_at: new Date().toISOString() })
+    await auditPortal('config_test_passed', { site_key: site, version: r.version, config_id: r.id })
   })
   const backToDraft = (r) => run(async () => {
     if (!confirm(`"${r.version}"을 초안으로 내립니다. 테스트 대상도 더 이상 이 설정을 받지 않습니다.`)) return
     await upd(r.id, { status: 'draft', test_passed_at: null })
+    await auditPortal('config_to_draft', { site_key: site, version: r.version, config_id: r.id })
   })
   const activate = (r, isRollback) => run(async () => {
     if (!isRollback && !r.test_passed_at) return alert('테스트 통과 표시가 된 버전만 전체 활성화할 수 있습니다.')
@@ -461,16 +465,19 @@ export default function ScrapingConfigs() {
     if (!confirm(msg)) return
     if (active) await upd(active.id, { status: 'retired' })
     await upd(r.id, { status: 'active', activated_at: new Date().toISOString() })
+    await auditPortal(isRollback ? 'rollback' : 'activate', { site_key: site, version: r.version, config_id: r.id, previous: active?.version ?? null })
   })
   const deactivateAll = () => run(async () => {
     if (!active) return
     if (!confirm(`"${active.version}" 적용을 중단하고 모든 고객을 앱 기본값으로 되돌립니다.\n(앱은 다음 자동조회 때 저장해 둔 설정도 지웁니다.)`)) return
     await upd(active.id, { status: 'retired' })
+    await auditPortal('stop', { site_key: site, version: active.version, config_id: active.id })
   })
   const remove = (r) => run(async () => {
     if (!confirm(`초안 "${r.version}"을 삭제할까요?`)) return
     const { error } = await supabase.from('scraping_site_configs').delete().eq('id', r.id).eq('status', 'draft')
     if (error) throw new Error(`삭제 실패: ${error.message}`)
+    await auditPortal('config_draft_deleted', { site_key: site, version: r.version, config_id: r.id })
   })
 
   function newFrom(base) {
