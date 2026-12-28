@@ -1,11 +1,13 @@
 import { useSearchParams } from 'react-router-dom'
 import ScrapingFailures, { styles } from './ScrapingFailures'
 import ScrapingConfigs from './ScrapingConfigs'
+import ScrapingOps from './ScrapingOps'
 
 // 자동조회 관리 — Smart HR+ 전용. 탭: 실패 현황 / 사이트 설정(2026-12-28 사용자 지시로 한 메뉴로 통합)
 const TABS = [
   { key: 'failures', label: '실패 현황' },
   { key: 'configs', label: '사이트 설정' },
+  { key: 'ops', label: '운영 작업' },
 ]
 
 export default function ScrapingManager() {
@@ -23,7 +25,7 @@ export default function ScrapingManager() {
           </button>
         ))}
       </div>
-      {tab === 'failures' ? <ScrapingFailures /> : <ScrapingConfigs />}
+      {tab === 'failures' ? <ScrapingFailures /> : tab === 'configs' ? <ScrapingConfigs /> : <ScrapingOps />}
     </div>
   )
 }
