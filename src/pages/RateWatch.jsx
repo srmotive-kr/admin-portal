@@ -13,6 +13,18 @@ const SOURCES = {
   law: '국가법령정보센터', mohw: '보건복지부 고시', moel: '고용노동부 고시',
   minwage: '최저임금위원회', holiday: '우주항공청 월력요항', taxtable: '홈택스 간이세액표',
 }
+// 조사 버튼에 보여줄 항목(시행 월 → 출처 → 항목). 서버 _shared/rateWatch.ts ITEMS와 같은 구성
+const SURVEYS = {
+  '01': {
+    law: '국민연금·건강보험·장기요양·고용보험 요율, 배우자휴가 일수, 육아휴직 상한·하한·급여율',
+    mohw: '건강보험 상한·하한, 연금 상한·하한',
+    moel: '출산전후휴가 상한, 배우자휴가 상한',
+    minwage: '최저임금',
+    holiday: '공휴일',
+  },
+  '03': { taxtable: '근로소득 간이세액표 파일' },
+  '07': { mohw: '연금 상한·하한' },
+}
 const STATES = {
   check: ['확인 필요', '#FEE2E2', '#B91C1C'], read_fail: ['읽기 실패', '#FEE2E2', '#B91C1C'],
   to_save: ['저장 대기', '#DBEAFE', '#1D4ED8'], to_verify: ['저장됨, 원본 대조 필요', '#FEF3C7', '#B45309'],
@@ -55,6 +67,7 @@ export default function RateWatch() {
   const [job, setJob] = useState(null)
   const [online, setOnline] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [pressed, setPressed] = useState(null)
   const [open, setOpen] = useState(null)
   const [manual, setManual] = useState(null)
 
@@ -78,13 +91,18 @@ export default function RateWatch() {
   const firstOpen = rows.find((r) => !['done', 'decided_saved'].includes(r.state))?.season
   const current = season || firstOpen || seasons[Math.max(0, seasons.length - 3)]
   const mine = rows.filter((r) => r.season === current)
-  const sources = Object.keys(SOURCES).filter((k) => mine.some((r) => r.source === k))
+  const surveys = SURVEYS[current.slice(5)] || {}
+  const keys = Object.keys(surveys)
+  // 누른 버튼(등록 중 → 진행 중 → 마지막으로 조사한 것)을 표시한다. ''은 전체 조사
+  const jobKey = job?.params?.season === current ? (job.params.sources?.length === 1 ? job.params.sources[0] : keys.length === 1 ? keys[0] : '') : null
+  const activeKey = pressed ?? jobKey
   const counts = Object.entries(STATES).map(([k, v]) => [k, v, mine.filter((r) => r.state === k).length]).filter(([, , n]) => n)
   const today = kstToday()
 
   async function survey(list) {
     const what = `${seasonLabel(current)} 시행분 ${list.length ? list.map((k) => SOURCES[k]).join(', ') : '전체'}`
     setBusy(true)
+    setPressed(list[0] ?? '')
     try {
       const { data: dup, error: de } = await supabase.from('ops_jobs').select('id').eq('kind', 'rate_survey').in('status', ACTIVE).limit(1).maybeSingle()
       if (de) throw new Error(de.message)
@@ -96,7 +114,7 @@ export default function RateWatch() {
       await auditPortal('rate_survey', { job_id: data.id, ...params }, 'queued', actor)
       await load()
       if (!online) alert(`${what} 조사를 등록했습니다.\n개발 PC가 오프라인입니다 — PC가 켜지면 실행됩니다.`)
-    } catch (e) { alert(`조사를 시작하지 못했습니다.\n${e.message}`) } finally { setBusy(false) }
+    } catch (e) { alert(`조사를 시작하지 못했습니다.\n${e.message}`) } finally { setBusy(false); setPressed(null) }
   }
 
   async function saveManual(r, patch) {
@@ -122,9 +140,19 @@ export default function RateWatch() {
           </select>
           {counts.map(([k, [label, bg, fg], n]) => <span key={k} style={{ ...styles.badge, background: bg, color: fg }}>{label} {n}</span>)}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
-          <button style={styles.searchBtn} disabled={busy || running || !loaded} onClick={() => survey([])}>전체 조사</button>
-          {sources.map((k) => <button key={k} style={styles.ghostBtn} disabled={busy || running} onClick={() => survey([k])}>{SOURCES[k]} 조사</button>)}
+        <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--gray-700)', margin: '16px 0 8px' }}>지금 조사하기</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 8 }}>
+          {[...(keys.length > 1 ? [['', '전체 조사', '아래 항목 모두']] : []), ...keys.map((k) => [k, SOURCES[k], surveys[k]])].map(([k, name, what]) => {
+            const on = activeKey === k
+            const working = on && (busy || running)
+            return (
+              <button key={k} aria-pressed={on} disabled={busy || running || !loaded} onClick={() => survey(k ? [k] : [])}
+                style={{ ...surveyBtn, ...(on ? { border: '1.5px solid var(--blue-700)', background: 'var(--blue-50)' } : {}), ...((busy || running) && !on ? { opacity: 0.45 } : {}), cursor: busy || running ? 'default' : 'pointer' }}>
+                <span style={{ fontSize: 13, fontWeight: 700, color: on ? 'var(--blue-700)' : 'var(--gray-800)' }}>{name}{working ? ' — 조사 중…' : ''}</span>
+                <span style={{ fontSize: 12, color: 'var(--gray-500)', lineHeight: 1.5 }}>{what}</span>
+              </button>
+            )
+          })}
         </div>
         <div style={{ fontSize: 12, color: 'var(--gray-500)', marginTop: 12, lineHeight: 1.6 }}>
           {running
@@ -135,7 +163,7 @@ export default function RateWatch() {
       </div>
 
       {!loaded ? <div style={styles.empty}>불러오는 중…</div> : !mine.length ? (
-        <div style={{ ...styles.card, ...styles.empty }}>아직 조사하지 않았습니다. [전체 조사]를 누르면 지금 조사할 수 있습니다.</div>
+        <div style={{ ...styles.card, ...styles.empty }}>아직 조사하지 않았습니다. 위 버튼을 누르면 지금 조사할 수 있습니다.</div>
       ) : GROUPS.map((g) => {
         const list = mine.filter((r) => tableOf(r.item_key) === g.table)
         if (!list.length) return null
@@ -159,6 +187,8 @@ export default function RateWatch() {
     </div>
   )
 }
+
+const surveyBtn = { display: 'flex', flexDirection: 'column', gap: 3, justifyContent: 'flex-start', textAlign: 'left', padding: '10px 14px', background: 'white', border: '1.5px solid var(--gray-200)', borderRadius: 9, fontFamily: 'inherit' }
 
 function jobText(job) {
   const list = job.params?.sources || []
