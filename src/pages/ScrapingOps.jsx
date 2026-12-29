@@ -63,7 +63,7 @@ function AgentStatus() {
   useEffect(() => { load(); const t = setInterval(load, 30_000); return () => clearInterval(t) }, [])
   const online = row && Date.now() - new Date(row.last_seen_at).getTime() < OFFLINE_MS
   return (
-    <Section title="개발 PC" note="개발 PC 운영 프로그램이 30초마다 보내는 신호 기준. 2분 넘게 신호가 없으면 오프라인 — 그동안 지시는 대기열에 남았다가 PC가 켜지면 실행됩니다.">
+    <Section title="개발 PC" note="개발 PC 운영 프로그램이 10초마다 보내는 신호 기준. 2분 넘게 신호가 없으면 오프라인 — 그동안 지시는 대기열에 남았다가 PC가 켜지면 실행됩니다.">
       {!loaded ? <div style={styles.empty}>불러오는 중…</div> : (
         <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', fontSize: 13 }}>
           <div><span style={{ color: 'var(--gray-500)' }}>상태 </span><strong style={{ color: online ? '#15803D' : 'var(--red-500)' }}>{online ? '● 온라인' : '● 오프라인'}</strong></div>
