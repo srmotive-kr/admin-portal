@@ -1,6 +1,7 @@
 import { NavLink, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
 import { useProduct } from '../lib/ProductContext'
+import { confirmLeave } from '../lib/unsavedGuard'
 
 // 공용 인프라 메뉴 — 어떤 상품이든 필요한 라이선스·배포 인프라, 화면은 공유하되 데이터는
 // product_code로 완전히 분리됨(각 페이지 컴포넌트가 fail-safe로 스스로 보장).
@@ -34,6 +35,7 @@ export default function Layout({ children }) {
   const { products, productCode, selectProduct } = useProduct()
 
   async function handleLogout() {
+    if (!confirmLeave()) return
     await supabase.auth.signOut()
     navigate('/login')
   }
@@ -61,7 +63,7 @@ export default function Layout({ children }) {
             <select
               style={styles.productSelect}
               value={productCode || ''}
-              onChange={e => selectProduct(e.target.value)}
+              onChange={e => { if (confirmLeave()) selectProduct(e.target.value) }}
             >
               {products.map(p => (
                 <option key={p.code} value={p.code} style={{ color: '#1E293B' }}>{p.display_name}</option>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { HashRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { createHashRouter, RouterProvider, Routes, Route, Navigate } from 'react-router-dom'
 import { supabase } from './lib/supabaseClient'
 import { ProductProvider, useProduct } from './lib/ProductContext'
 import Login from './pages/Login'
@@ -61,9 +61,8 @@ function SeedRoute() {
   )
 }
 
-export default function App() {
+function AppRoutes() {
   return (
-    <HashRouter>
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/*" element={
@@ -88,6 +87,12 @@ export default function App() {
           </AuthGuard>
         } />
       </Routes>
-    </HashRouter>
   )
+}
+
+// HashRouter 대신 createHashRouter — 주소 형식은 같고, 저장하지 않고 나갈 때 막는 useBlocker를 쓸 수 있다(2026-12-29)
+const router = createHashRouter([{ path: '*', element: <AppRoutes /> }])
+
+export default function App() {
+  return <RouterProvider router={router} />
 }

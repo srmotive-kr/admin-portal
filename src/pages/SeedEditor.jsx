@@ -1,6 +1,9 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import * as XLSX from 'xlsx'
 import { supabase } from '../lib/supabaseClient'
+import { LEAVE_MSG, useUnsavedGuard } from '../lib/unsavedGuard'
+import { applyFill, seasonLabel } from '../lib/rateFill'
 
 // 시드 데이터 저장 성공 시 반드시 호출 — seed_sync_meta.last_updated_at을 직접 갱신한다.
 // DB 트리거가 모든 변경에 안정적으로 반응하지 않는 경우가 확인되어(예: 여러 차례 순서 변경
@@ -120,16 +123,28 @@ const INS_COLS = [
 
 // ─── 메인 컴포넌트 ───────────────────────────────────────────────────────────
 export default function SeedEditor() {
-  const [mainTab, setMainTab]       = useState('코드')
+  // 자동조회 관리 > [법정 기준값 수집]의 [표에 채우기]로 넘어온 값(2026-12-29). 해당 탭이 표에 채우고, 저장은 운영자가 한다
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [fill, setFill]             = useState(() => location.state?.fill || null)
+  const [fillInfo, setFillInfo]     = useState(null)
+  const [mainTab, setMainTab]       = useState(fill?.tab || '코드')
   const [groupCode, setGroupCode]   = useState('RANK')
   const [showBulk, setShowBulk]     = useState(false)
   const dirtyRef = useRef(false)
+  useUnsavedGuard(dirtyRef)
+
+  // 넘어온 값은 한 번만 쓴다 — 새로고침하거나 뒤로 왔을 때 다시 채우지 않게 주소 기록에서 지운다
+  useEffect(() => { if (location.state?.fill) navigate('.', { replace: true, state: null }) }, [])
+  // 채운 결과(직전 값을 쓴 항목 등)를 저장하거나 새로 불러올 때까지 보여준다
+  const onFill = (r) => { setFillInfo(r && { ...r, rows: undefined }); if (!r) setFill(null) }
 
   const handleTabChange = (t) => {
     if (dirtyRef.current) {
-      if (!window.confirm('저장하지 않은 변경사항이 있습니다. 이동하시겠습니까?')) return
+      if (!window.confirm(LEAVE_MSG)) return
     }
     dirtyRef.current = false
+    onFill(null)
     setMainTab(t)
   }
 
@@ -151,14 +166,22 @@ export default function SeedEditor() {
         ))}
       </div>
 
+      {fill && fillInfo && (
+        <div style={{ ...s.alert, ...(fillInfo.error ? s.alertError : s.fillBox), lineHeight: 1.7 }}>
+          <strong>{seasonLabel(fill.season)} 시행분 {fill.tab} — {fillInfo.error ? '채우지 못함' : fillInfo.changed ? '조사 값을 채웠습니다. 확인한 뒤 [저장]을 눌러야 반영됩니다.' : '바뀐 칸이 없습니다.'}</strong>
+          {fillInfo.error && <div>{fillInfo.error}</div>}
+          {fillInfo.notes?.map(n => <div key={n}>· {n}</div>)}
+        </div>
+      )}
+
       {mainTab === '코드' && (
         <CodeTab groupCode={groupCode} onGroupChange={setGroupCode} onDirtyChange={v => { dirtyRef.current = v }} />
       )}
-      {mainTab === '보험요율'      && <InsuranceTab onDirtyChange={v => { dirtyRef.current = v }} />}
-      {mainTab === '최저임금'      && <MinimumWageTab onDirtyChange={v => { dirtyRef.current = v }} />}
+      {mainTab === '보험요율'      && <InsuranceTab fill={fill} onFill={onFill} onDirtyChange={v => { dirtyRef.current = v }} />}
+      {mainTab === '최저임금'      && <MinimumWageTab fill={fill} onFill={onFill} onDirtyChange={v => { dirtyRef.current = v }} />}
       {mainTab === '근로소득세액표' && <TaxTab onDirtyChange={v => { dirtyRef.current = v }} />}
-      {mainTab === '공휴일'        && <HolidayTab onDirtyChange={v => { dirtyRef.current = v }} />}
-      {mainTab === '출산육아급여' && <LeaveRateTab onDirtyChange={v => { dirtyRef.current = v }} />}
+      {mainTab === '공휴일'        && <HolidayTab fill={fill} onFill={onFill} onDirtyChange={v => { dirtyRef.current = v }} />}
+      {mainTab === '출산육아급여' && <LeaveRateTab fill={fill} onFill={onFill} onDirtyChange={v => { dirtyRef.current = v }} />}
     </div>
   )
 }
@@ -569,7 +592,7 @@ function CodeTab({ groupCode, onGroupChange, onDirtyChange }) {
 }
 
 // ─── 보험요율 탭 ──────────────────────────────────────────────────────────────
-function InsuranceTab({ onDirtyChange }) {
+function InsuranceTab({ fill, onFill, onDirtyChange }) {
   const [items, setItems]     = useState([])
   const [dirty, setDirty]     = useState(false)
   const [loading, setLoading] = useState(true)
@@ -577,13 +600,15 @@ function InsuranceTab({ onDirtyChange }) {
   const [msg, setMsg]         = useState(null)
   const savingRef = useRef(false) // 저장 버튼 연타 방지(2026-09-04, CodeTab과 동일한 이유)
 
-  const load = async () => {
+  const load = async (withFill) => {
     setLoading(true)
     const { data, error } = await supabase.from('insurance_rates').select('*').order('apply_from', { ascending: false })
     if (error) { setMsg({ type: 'error', text: error.message }); setLoading(false); return }
-    setItems(data || []); setDirty(false); setLoading(false)
+    const r = withFill === true && fill ? applyFill(fill, data || []) : null
+    onFill(r)
+    setItems(r ? r.rows : data || []); setDirty(!!r?.changed); setLoading(false)
   }
-  useEffect(() => { setMsg(null); load() }, [])
+  useEffect(() => { setMsg(null); load(true) }, [])
   useEffect(() => { onDirtyChange?.(dirty) }, [dirty])
 
   const change = (idx, key, val) => {
@@ -772,7 +797,7 @@ function InsuranceTab({ onDirtyChange }) {
 }
 
 // ─── 최저임금 탭 ──────────────────────────────────────────────────────────────
-function MinimumWageTab({ onDirtyChange }) {
+function MinimumWageTab({ fill, onFill, onDirtyChange }) {
   const [items, setItems]     = useState([])
   const [dirty, setDirty]     = useState(false)
   const [loading, setLoading] = useState(true)
@@ -780,13 +805,15 @@ function MinimumWageTab({ onDirtyChange }) {
   const [msg, setMsg]         = useState(null)
   const savingRef = useRef(false) // 저장 버튼 연타 방지(2026-09-04, CodeTab과 동일한 이유)
 
-  const load = async () => {
+  const load = async (withFill) => {
     setLoading(true)
     const { data, error } = await supabase.from('minimum_wage').select('*').order('effective_from', { ascending: false })
     if (error) { setMsg({ type: 'error', text: error.message }); setLoading(false); return }
-    setItems(data || []); setDirty(false); setLoading(false)
+    const r = withFill === true && fill ? applyFill(fill, data || []) : null
+    onFill(r)
+    setItems(r ? r.rows : data || []); setDirty(!!r?.changed); setLoading(false)
   }
-  useEffect(() => { setMsg(null); load() }, [])
+  useEffect(() => { setMsg(null); load(true) }, [])
   useEffect(() => { onDirtyChange?.(dirty) }, [dirty])
 
   const change = (idx, key, val) => {
@@ -1385,8 +1412,8 @@ function ExcessRateSection({ onDirtyChange }) {
 }
 
 // ─── 공휴일 탭 ──────────────────────────────────────────────────────────────
-function HolidayTab({ onDirtyChange }) {
-  const [year, setYear]         = useState(new Date().getFullYear())
+function HolidayTab({ fill, onFill, onDirtyChange }) {
+  const [year, setYear]         = useState(fill ? Number(fill.season.slice(0, 4)) : new Date().getFullYear())
   const [items, setItems]       = useState([])
   const [dirty, setDirty]       = useState(false)
   const [loading, setLoading]   = useState(true)
@@ -1402,21 +1429,23 @@ function HolidayTab({ onDirtyChange }) {
     if (!data) return
     const ys = [...new Set(data.map(r => r.year))].sort((a, b) => b - a)
     setYearList(ys)
-    if (!ys.includes(year) && ys.length) setYear(ys[0])
+    if (!ys.includes(year) && ys.length && !fill) setYear(ys[0])
   }
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (withFill) => {
     setLoading(true)
     const { data, error } = await supabase
       .from('holidays').select('*')
       .eq('year', year)
       .order('holiday_date', { ascending: true })
     if (error) { setMsg({ type: 'error', text: error.message }); setLoading(false); return }
-    setItems(data || []); setDirty(false); setLoading(false)
+    const r = withFill === true && fill && Number(fill.season.slice(0, 4)) === year ? applyFill(fill, data || []) : null
+    onFill(r)
+    setItems(r ? r.rows : data || []); setDirty(!!r?.changed); setLoading(false)
   }, [year])
 
   useEffect(() => { loadYears() }, [])
-  useEffect(() => { if (year) { setMsg(null); load() } }, [load])
+  useEffect(() => { if (year) { setMsg(null); load(true) } }, [load])
   useEffect(() => { onDirtyChange?.(dirty) }, [dirty])
 
   const change = (idx, key, val) => {
@@ -2071,7 +2100,7 @@ function BulkUploadModal({ onClose }) {
 }
 
 // ─── 출산육아급여기준 탭 ─────────────────────────────────────────────────────
-function LeaveRateTab({ onDirtyChange }) {
+function LeaveRateTab({ fill, onFill, onDirtyChange }) {
   const [items,   setItems]   = useState([])
   const [loading, setLoading] = useState(true)
   const [saving,  setSaving]  = useState(false)
@@ -2079,14 +2108,16 @@ function LeaveRateTab({ onDirtyChange }) {
   const [msg,     setMsg]     = useState(null)
   const savingRef = useRef(false) // 저장 버튼 연타 방지(2026-09-04, CodeTab과 동일한 이유)
 
-  const load = async () => {
+  const load = async (withFill) => {
     setLoading(true)
     const { data, error } = await supabase
       .from('gov_leave_benefit_rates').select('*').order('year', { ascending: false })
     if (error) { setMsg({ type: 'error', text: error.message }); setLoading(false); return }
-    setItems(data || []); setDirty(false); setLoading(false)
+    const r = withFill === true && fill ? applyFill(fill, data || []) : null
+    onFill(r)
+    setItems(r ? r.rows : data || []); setDirty(!!r?.changed); setLoading(false)
   }
-  useEffect(() => { setMsg(null); load() }, [])
+  useEffect(() => { setMsg(null); load(true) }, [])
   useEffect(() => { onDirtyChange?.(dirty) }, [dirty])
 
   const change = (idx, key, val) => {
@@ -2302,6 +2333,7 @@ const s = {
 
   alert: { padding: '8px 14px', borderRadius: 8, fontSize: 13, marginBottom: 10 },
   alertOk:    { background: '#F0FDF4', border: '1px solid #BBF7D0', color: '#15803D' },
+  fillBox:    { background: '#EFF6FF', border: '1px solid #BFDBFE', color: '#1D4ED8' },
   alertError: { background: '#FEF2F2', border: '1px solid #FECACA', color: '#DC2626' },
   alertClose: { background: 'none', border: 'none', cursor: 'pointer', fontSize: 18, lineHeight: 1, padding: '0 2px', color: 'inherit', opacity: 0.5, flexShrink: 0 },
   msgModalOverlay: {

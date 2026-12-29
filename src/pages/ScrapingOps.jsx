@@ -4,14 +4,14 @@ import { supabase } from '../lib/supabaseClient'
 import { auditPortal, currentActor } from '../lib/opsAudit'
 import { styles } from './ScrapingFailures'
 
-// 자동조회 관리 > 운영 작업 — smart-hr-plus docs/지능화_자동화_로드맵_검토.md §7.8.10.7 (2026-12-28)
+// 자동조회 관리 > 공단 모니터링(옛 이름: 운영 작업) — smart-hr-plus docs/지능화_자동화_로드맵_검토.md §7.8.10.7 (2026-12-28)
 // 개발 PC 상태, 지시(지금 점검·진단·테스트 재실행), 작업 목록(취소·결과 보고), 정기 점검 설정(여러 일정·로그인
 // 대기·AI 호출 상한), 텔레그램 지시 켜기/끄기, OTP 앱 등록(결정 17), 감사 기록.
 // 지시는 ops_jobs 대기열에 source='portal'로 넣고, 개발 PC 운영 프로그램이 가져가 실행한다(텔레그램 지시와 같은 경로).
 
 const SITE_SHORT = { si4n_health: '건강', comwel_employ: '고용', edi_nps_pension: '연금' }
 const SITE_KEYS = Object.keys(SITE_SHORT)
-const KIND_LABELS = { diagnose: '진단', test: '테스트', scheduled_check: '정기 점검' }
+const KIND_LABELS = { diagnose: '진단', test: '테스트', scheduled_check: '정기 점검', rate_survey: '법정 기준값 조사' }
 const STATUS_LABELS = { queued: '대기', claimed: '시작', waiting_login: '로그인 대기', running: '실행 중', done: '완료', failed: '실패', skipped: '건너뜀', cancelled: '취소' }
 const STATUS_COLORS = {
   queued: ['#F1F5F9', '#475569'], claimed: ['#DBEAFE', '#1D4ED8'], waiting_login: ['#FEF3C7', '#B45309'], running: ['#DBEAFE', '#1D4ED8'],
@@ -303,7 +303,7 @@ function JobList({ reloadKey }) {
   const [error, setError] = useState('')
 
   async function load() {
-    const { data, error: e } = await supabase.from('ops_jobs').select('*').order('created_at', { ascending: false }).limit(limit)
+    const { data, error: e } = await supabase.from('ops_jobs').select('*').neq('kind', 'rate_survey').order('created_at', { ascending: false }).limit(limit)
     if (e) setError(`조회 실패: ${e.message}`)
     else { setError(''); setRows(data || []) }
     setLoaded(true)
@@ -477,6 +477,7 @@ const ACTION_LABELS = {
   claim: '작업 가져감', finish: '작업 종료', reconnect: 'PC 다시 연결', totp_enroll_confirm: 'OTP 등록 확인', submit_proposal: 'AI 수정안 등록', mark_test_passed: '테스트 통과 표시',
   totp_enroll_start: 'OTP 등록 시작', totp_enrolled: 'OTP 등록 완료', totp_enroll_failed: 'OTP 등록 실패',
   config_to_testing: '테스트로 올림', config_test_passed: '테스트 통과 표시', config_to_draft: '초안으로 내림', config_draft_deleted: '초안 삭제',
+  rate_survey: '법정 기준값 조사', rate_manual: '기준값 직접 확인', rate_manual_clear: '직접 확인 취소',
 }
 
 function AuditLog() {
