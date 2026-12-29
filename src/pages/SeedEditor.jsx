@@ -179,7 +179,7 @@ export default function SeedEditor() {
       )}
       {mainTab === '보험요율'      && <InsuranceTab fill={fill} onFill={onFill} onDirtyChange={v => { dirtyRef.current = v }} />}
       {mainTab === '최저임금'      && <MinimumWageTab fill={fill} onFill={onFill} onDirtyChange={v => { dirtyRef.current = v }} />}
-      {mainTab === '근로소득세액표' && <TaxTab onDirtyChange={v => { dirtyRef.current = v }} />}
+      {mainTab === '근로소득세액표' && <TaxTab fill={fill} onFill={onFill} onDirtyChange={v => { dirtyRef.current = v }} />}
       {mainTab === '공휴일'        && <HolidayTab fill={fill} onFill={onFill} onDirtyChange={v => { dirtyRef.current = v }} />}
       {mainTab === '출산육아급여' && <LeaveRateTab fill={fill} onFill={onFill} onDirtyChange={v => { dirtyRef.current = v }} />}
     </div>
@@ -942,15 +942,54 @@ function MinimumWageTab({ fill, onFill, onDirtyChange }) {
 }
 
 // ─── 근로소득세액표 탭 (서브탭: 간이세액표 / 초과세율표) ──────────────────────
-function TaxTab({ onDirtyChange }) {
+function TaxTab({ fill, onFill, onDirtyChange }) {
   const [taxSubTab, setTaxSubTab] = useState('간이세액표')
-  const taxDirtyRef = useRef(false)
+  const [draft, setDraft]   = useState(null)   // [표에 채우기]로 넘어온 저장 전 세액표 { applyFrom, rows, excess } — 두 서브탭이 함께 보여준다
+  const [edited, setEdited] = useState(false)  // 초과세율표에서 직접 고친 내용
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved]   = useState(0)      // 저장할 때마다 바뀌어 두 목록을 다시 불러오게 한다
+  const [msg, setMsg]       = useState(null)
+  const savingRef = useRef(false) // 저장 버튼 연타 방지(2026-09-04, CodeTab과 동일한 이유)
+  useEffect(() => { onDirtyChange?.(edited || !!draft) }, [edited, draft])
+
+  // 두 원본이 같다고 확인된 세액표를 서버에서 읽는다. 저장하지 않고 나가도 서버에 남아 있어 다시 채울 수 있다
+  useEffect(() => {
+    if (!fill) return
+    supabase.from('rate_watch_items').select('apply_from, table_data').eq('season', fill.season).eq('item_key', 'income_tax_table').maybeSingle().then(({ data, error }) => {
+      if (error || !data?.table_data) { onFill({ error: error?.message || '조사한 세액표가 없습니다. 법정 기준값 수집에서 다시 조사해 주세요.' }); return }
+      const { rows, excess } = data.table_data
+      setDraft({ applyFrom: data.apply_from, rows, excess })
+      onFill({ changed: true, notes: [fill.message && `${fill.message}.`, `${data.apply_from} 적용 간이세액표 ${(rows.length * 11).toLocaleString()}칸과 초과세율 ${excess.length}개 구간을 함께 저장합니다.`].filter(Boolean) })
+    })
+  }, [])
+
+  const dropDraft = () => { setDraft(null); onFill(null) }
+
+  const saveDraft = async () => {
+    if (savingRef.current) return false
+    savingRef.current = true
+    try {
+      setSaving(true); setMsg(null)
+      const { applyFrom, rows, excess } = draft
+      const { data, error } = await supabase.rpc('save_income_tax_table', { p_apply_from: applyFrom, p_data: { rows, excess } })
+      if (error) throw error
+      await touchSyncMeta()
+      dropDraft()
+      setSaved(n => n + 1)
+      setMsg({ type: 'success', text: `${applyFrom} 적용 세액표를 저장했습니다. (간이세액표 ${data.cells.toLocaleString()}건, 초과세율 ${data.excess}건)` })
+      return true
+    } catch (e) {
+      setMsg({ type: 'error', text: `세액표를 저장하지 못했습니다.\n${e?.message || e}` })
+      return false
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
+  }
 
   const handleSubTabChange = (t) => {
-    if (taxDirtyRef.current) {
-      if (!window.confirm('저장하지 않은 변경사항이 있습니다. 이동하시겠습니까?')) return
-    }
-    taxDirtyRef.current = false
+    if (edited && !window.confirm(LEAVE_MSG)) return
+    setEdited(false)
     setTaxSubTab(t)
   }
 
@@ -967,14 +1006,15 @@ function TaxTab({ onDirtyChange }) {
             onClick={() => handleSubTabChange(t)}>{t}</button>
         ))}
       </div>
-      {taxSubTab === '간이세액표' && <SimpleTaxSection />}
-      {taxSubTab === '초과세율표' && <ExcessRateSection onDirtyChange={v => { taxDirtyRef.current = v; onDirtyChange?.(v) }} />}
+      <MsgModal msg={msg} onClose={() => setMsg(null)} />
+      {taxSubTab === '간이세액표' && <SimpleTaxSection key={saved} draft={draft} saving={saving} onSaveDraft={saveDraft} onDropDraft={dropDraft} />}
+      {taxSubTab === '초과세율표' && <ExcessRateSection key={saved} draft={draft} onSaveDraft={saveDraft} onDirtyChange={setEdited} />}
     </div>
   )
 }
 
 // ─── 간이세액표 섹션 ─────────────────────────────────────────────────────────
-function SimpleTaxSection() {
+function SimpleTaxSection({ draft, saving, onSaveDraft, onDropDraft }) {
   const [afList, setAfList]       = useState([])   // [{ applyFrom, count }]
   const [loading, setLoading]     = useState(true)
   const [msg, setMsg]             = useState(null)
@@ -1029,6 +1069,11 @@ function SimpleTaxSection() {
       setMsg({ type: 'error', text: err.message }); setPopup(null)
     }
   }
+
+  const showDraft = () => setPopup({
+    applyFrom: draft.applyFrom, draft: true,
+    rows: draft.rows.map(([range_min, range_max, ...tax]) => ({ range_min, range_max, ...Object.fromEntries(tax.map((v, i) => [`dep_${i + 1}`, v])) })),
+  })
 
   const downloadTemplate = () => {
     const today = new Date().toISOString().slice(0, 10)
@@ -1098,7 +1143,7 @@ function SimpleTaxSection() {
           <div style={s.popupDialog} onClick={ev => ev.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
               <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#1E293B' }}>
-                근로소득 간이세액표 ({popup.applyFrom} 시행)
+                근로소득 간이세액표 ({popup.applyFrom} 시행{popup.draft ? ', 저장 전' : ''})
               </h3>
               <button onClick={() => setPopup(null)} style={s.alertClose}>×</button>
             </div>
@@ -1141,7 +1186,10 @@ function SimpleTaxSection() {
         </div>
       )}
       <div style={s.toolbar}>
-        <span style={s.cnt}>총 <strong style={{ color: '#2563EB' }}>{afList.length}</strong>개 시행일</span>
+        <span style={s.cnt}>
+          총 <strong style={{ color: '#2563EB' }}>{afList.length}</strong>개 시행일
+          {draft && <span style={{ color: '#DC2626', marginLeft: 8 }}>● 미저장</span>}
+        </span>
         <div style={{ display: 'flex', gap: 6 }}>
           <button style={s.btn('ghost')} onClick={load}>↺ 새로고침</button>
           <button style={s.btn('ghost')} onClick={downloadTemplate}>📥 양식 다운로드</button>
@@ -1149,6 +1197,7 @@ function SimpleTaxSection() {
             {uploading ? '업로드 중…' : '📤 Excel 업로드'}
           </button>
           <input ref={fileRef} type="file" accept=".xlsx" style={{ display: 'none' }} onChange={handleUpload} />
+          {draft && <button style={s.btn('primary')} onClick={onSaveDraft} disabled={saving}>{saving ? '저장 중…' : '저장'}</button>}
         </div>
       </div>
       <MsgModal msg={msg} onClose={() => setMsg(null)} />
@@ -1163,6 +1212,16 @@ function SimpleTaxSection() {
             </tr>
           </thead>
           <tbody>
+            {draft && (
+              <tr style={{ borderBottom: '1px solid #F1F5F9', cursor: 'pointer', background: '#FFFBEB' }} onClick={showDraft}>
+                <td style={{ ...s.td, fontWeight: 700 }}>{draft.applyFrom}</td>
+                <td style={s.td}>{(draft.rows.length * 11).toLocaleString()}건</td>
+                <td style={{ ...s.td, color: '#64748B', fontSize: 12 }}>저장 전 — 클릭하면 내역 조회</td>
+                <td style={{ ...s.td, textAlign: 'center' }} onClick={ev => ev.stopPropagation()}>
+                  <button style={s.btnDel} onClick={onDropDraft} disabled={saving}>삭제</button>
+                </td>
+              </tr>
+            )}
             {afList.length === 0 ? (
               <tr><td colSpan={4} style={s.empty}>등록된 세액표가 없습니다.</td></tr>
             ) : afList.map(({ applyFrom, count }) => (
@@ -1186,7 +1245,7 @@ function SimpleTaxSection() {
 }
 
 // ─── 초과세율표 섹션 ─────────────────────────────────────────────────────────
-function ExcessRateSection({ onDirtyChange }) {
+function ExcessRateSection({ draft, onSaveDraft, onDirtyChange }) {
   const [rows, setRows]         = useState([])
   const [loading, setLoading]   = useState(true)
   const [saving, setSaving]     = useState(false)
@@ -1241,7 +1300,7 @@ function ExcessRateSection({ onDirtyChange }) {
   const handleSave = async () => {
     if (savingRef.current) return
     const toSave = rows.filter(r => r._dirty)
-    if (!toSave.length) return
+    if (!toSave.length && !draft) return
     savingRef.current = true
     try {
       setSaving(true); setMsg(null)
@@ -1257,7 +1316,9 @@ function ExcessRateSection({ onDirtyChange }) {
           : await supabase.from('income_tax_excess_rate').update(payload).eq('id', id)
         if (error) { setMsg({ type: 'error', text: error.message }); return }
       }
-      await touchSyncMeta()
+      if (toSave.length) await touchSyncMeta()
+      if (draft && await onSaveDraft()) return   // 채운 세액표는 두 표를 함께 저장하고 목록을 새로 불러온다
+      if (!toSave.length) return
       setMsg({ type: 'success', text: `${toSave.length}건 정상적으로 저장되었습니다.` })
       load()
     } catch (e) {
@@ -1337,7 +1398,10 @@ function ExcessRateSection({ onDirtyChange }) {
   return (
     <div style={s.card}>
       <div style={s.toolbar}>
-        <span style={s.cnt}>총 <strong style={{ color: '#2563EB' }}>{rows.length}</strong>개 구간</span>
+        <span style={s.cnt}>
+          총 <strong style={{ color: '#2563EB' }}>{rows.length}</strong>개 구간
+          {(dirty || draft) && <span style={{ color: '#DC2626', marginLeft: 8 }}>● 미저장</span>}
+        </span>
         <div style={{ display: 'flex', gap: 6 }}>
           <button style={s.btn('ghost')} onClick={load}>↺ 새로고침</button>
           <button style={s.btn('ghost')} onClick={downloadTemplate}>📥 양식 다운로드</button>
@@ -1346,7 +1410,7 @@ function ExcessRateSection({ onDirtyChange }) {
           </button>
           <input ref={fileRef} type="file" accept=".xlsx" style={{ display: 'none' }} onChange={handleUpload} />
           <button style={s.btn('ghost')} onClick={handleAdd}>+ 행 추가</button>
-          <button style={s.btn('primary')} onClick={handleSave} disabled={saving || !dirty}>
+          <button style={s.btn('primary')} onClick={handleSave} disabled={saving || !(dirty || draft)}>
             {saving ? '저장 중…' : '저장'}
           </button>
         </div>
@@ -1367,6 +1431,13 @@ function ExcessRateSection({ onDirtyChange }) {
               </tr>
             </thead>
             <tbody>
+              {draft?.excess.map(([from, to, accumulated, factor, rate]) => (
+                <tr key={`draft-${from}`} style={{ borderBottom: '1px solid #F1F5F9', background: '#FFFBEB' }}>
+                  <td style={{ ...s.td, fontWeight: 700 }}>{draft.applyFrom}</td>
+                  {[fmtMoney(from), to === null ? '(최고 구간)' : fmtMoney(to), fmtMoney(accumulated), factor, rate].map((v, i) => <td key={i} style={{ ...s.td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{v}</td>)}
+                  <td style={s.td} />
+                </tr>
+              ))}
               {rows.length === 0 ? (
                 <tr><td colSpan={7} style={s.empty}>등록된 초과세율 구간이 없습니다.</td></tr>
               ) : rows.map((r, i) => (

@@ -6,7 +6,7 @@ export const GROUPS = [
   { table: 'gov_leave_benefit_rates', title: '출산육아급여', tab: '출산육아급여' },
   { table: 'minimum_wage', title: '최저임금', tab: '최저임금' },
   { table: 'holidays', title: '공휴일', tab: '공휴일' },
-  { table: 'income_tax_table', title: '근로소득 간이세액표', tab: null },   // 파일만 받는다. 업로드는 직접
+  { table: 'income_tax_table', title: '근로소득 간이세액표', tab: '근로소득세액표' },
 ]
 export const tableOf = (key) => key.split('.')[0]
 const colOf = (key) => key.split('.')[1]
@@ -27,7 +27,13 @@ export function buildFill(rows, today) {
   const { season } = rows[0]
   const table = tableOf(rows[0].item_key)
   const group = GROUPS.find((g) => g.table === table)
-  if (!group?.tab) return { ok: false, reason: '파일만 내려받습니다. 업로드는 Seed 편집기에서 직접 하세요.' }
+  // 세액표는 두 원본이 같다고 확인된 표를 통째로 채운다 — 내용은 편집기가 서버에서 읽는다
+  if (table === 'income_tax_table') {
+    const [r] = rows
+    if (r.state === 'to_save') return { ok: true, fill: { season, table, tab: group.tab, message: r.message } }
+    if (r.state === 'done') return { ok: false, reason: isNil(r.manual_value) ? '이미 저장된 값과 같습니다.' : '채울 새 값이 없습니다.' }
+    return { ok: false, reason: r.message || '홈택스 엑셀과 별표 2가 같다고 확인되면 채울 수 있습니다.' }
+  }
   const started = today >= `${season}-01`
   const open = rows.filter((r) => isNil(usableValue(r)))
   if (!started && open.length) return { ok: false, reason: `시행일 전에는 모든 항목의 값이 정해져야 채울 수 있습니다. 남은 항목: ${open.map((r) => r.label).join(', ')}` }

@@ -22,12 +22,12 @@ const SURVEYS = {
     minwage: '최저임금',
     holiday: '공휴일',
   },
-  '03': { taxtable: '근로소득 간이세액표 파일' },
+  '03': { taxtable: '근로소득 간이세액표 — 홈택스 엑셀과 소득세법 시행령 별표 2의 모든 칸을 대조' },
   '07': { mohw: '연금 상한·하한' },
 }
 const STATES = {
   check: ['확인 필요', '#FEE2E2', '#B91C1C'], read_fail: ['읽기 실패', '#FEE2E2', '#B91C1C'],
-  to_save: ['저장 대기', '#DBEAFE', '#1D4ED8'], to_verify: ['저장됨, 원본 대조 필요', '#FEF3C7', '#B45309'],
+  to_save: ['저장 대기', '#DBEAFE', '#1D4ED8'],
   decided: ['정부 결정됨, 저장 안 됨', '#DBEAFE', '#1D4ED8'], decided_saved: ['정부 결정됨, 저장됨', '#DCFCE7', '#15803D'],
   using_prev: ['직전 값 사용 중', '#FEF3C7', '#B45309'], pending: ['정부 발표 없음', '#F1F5F9', '#475569'],
   not_surveyed: ['조사 전', '#F1F5F9', '#64748B'], done: ['완료', '#DCFCE7', '#15803D'],
@@ -45,7 +45,7 @@ function fmtValue(kind, v) {
   if (kind === 'won') return `${Number(v).toLocaleString('ko-KR')}원`
   if (kind === 'days') return `${v}일`
   if (kind === 'list') return `${listOf(v).length}일`
-  return Array.isArray(v) ? `파일 ${v.length}개` : String(v)
+  return String(v)
 }
 
 /** 등록된 시기와, 미리 조사할 수 있는 다음 두 시기 */
@@ -172,8 +172,8 @@ export default function RateWatch() {
           <div key={g.table} style={{ ...styles.card, marginBottom: 16 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px' }}>
               <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--gray-800)', flexShrink: 0 }}>{g.title}</span>
-              <span style={{ fontSize: 12, color: 'var(--gray-500)', marginLeft: 'auto', textAlign: 'right' }}>{f.ok ? (f.fill.prevLabels?.length ? `아직 확정되지 않아 직전 값으로 채울 항목: ${f.fill.prevLabels.join(', ')}` : '') : f.reason}</span>
-              {g.tab && <button style={{ ...styles.searchBtn, flexShrink: 0, ...(f.ok ? {} : { opacity: 0.4, cursor: 'not-allowed' }) }} disabled={!f.ok} onClick={() => navigate('/seed', { state: { fill: f.fill } })}>표에 채우기</button>}
+              <span style={{ fontSize: 12, color: 'var(--gray-500)', marginLeft: 'auto', textAlign: 'right' }}>{f.ok ? f.fill.message || (f.fill.prevLabels?.length ? `아직 확정되지 않아 직전 값으로 채울 항목: ${f.fill.prevLabels.join(', ')}` : '') : f.reason}</span>
+              <button style={{ ...styles.searchBtn, flexShrink: 0, ...(f.ok ? {} : { opacity: 0.4, cursor: 'not-allowed' }) }} disabled={!f.ok} onClick={() => navigate('/seed', { state: { fill: f.fill } })}>표에 채우기</button>
             </div>
             <div style={styles.tableHead}>
               <span style={col.item}>항목</span><span style={col.state}>상태</span><span style={col.val}>현재 값</span><span style={col.val}>새 값</span><span style={col.val}>저장된 값</span>
@@ -204,10 +204,11 @@ const col = {
 
 function Item({ r, today, open, onToggle, onManual }) {
   const [label, bg, fg] = STATES[r.state] || [r.state, '#F1F5F9', '#475569']
-  const value = usableValue(r)
+  const usable = usableValue(r)
+  const value = r.kind === 'file' && usable && isNil(r.manual_value) ? r.apply_from : usable      // 세액표는 적용일로 표시
   const now = isNil(r.prev) ? r.current : r.prev
   const changed = !isNil(value) && !isNil(now) && ['rate', 'won', 'days'].includes(r.kind) && Math.abs(value - now) > 1e-6
-  const canManual = !isNil(r.manual_value) || ['check', 'read_fail', 'pending', 'not_surveyed', 'using_prev', 'to_verify'].includes(r.state) || (r.kind === 'file' && r.state !== 'done')
+  const canManual = !isNil(r.manual_value) || ['check', 'read_fail', 'pending', 'not_surveyed', 'using_prev'].includes(r.state)
   return (
     <Fragment>
       <div style={{ ...styles.tableRow, cursor: 'pointer', background: open ? 'var(--gray-50)' : undefined }} onClick={onToggle}>
@@ -215,7 +216,7 @@ function Item({ r, today, open, onToggle, onManual }) {
         <span style={col.state}><span style={{ ...styles.badge, background: bg, color: fg }}>{label}</span></span>
         <span style={col.val}>{fmtValue(r.kind, now)}</span>
         <span style={{ ...col.val, fontWeight: changed ? 700 : 400, color: changed ? 'var(--blue-700)' : undefined }}>{fmtValue(r.kind, value)}</span>
-        <span style={col.val}>{r.kind === 'file' ? (r.saved || '—') : fmtValue(r.kind, r.saved)}</span>
+        <span style={col.val}>{fmtValue(r.kind, r.saved)}</span>
         <span style={{ ...col.src, color: 'var(--gray-600)' }} title={r.title || ''}>
           {r.url ? <a href={r.url} target="_blank" rel="noreferrer" style={{ color: 'var(--blue-700)' }} onClick={(e) => e.stopPropagation()}>{r.title || SOURCES[r.source]}</a> : SOURCES[r.source] || r.source}
         </span>
